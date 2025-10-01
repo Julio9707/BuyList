@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Node.js 多使用者待採購清單</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f4f4; }
+        .container { max-width: 600px; margin: 0 auto; background-color: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1); }
+        h1 { color: #333; text-align: center; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        
+        #user-auth { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; padding: 10px; border: 1px solid #ccc; border-radius: 4px; background-color: #f9f9f9; }
+        #user-auth input { padding: 8px; border: 1px solid #ddd; border-radius: 4px; flex-grow: 1; }
+        #user-auth button { padding: 8px 12px; background-color: #28a745; color: white; border: none; cursor: pointer; border-radius: 4px; transition: background-color 0.2s; }
+        #user-auth button:hover { background-color: #1e7e34; }
+        #user-auth p { margin: 0; font-weight: bold; }
+
+        #add-form { display: flex; margin-bottom: 20px; }
+        #new-item { flex-grow: 1; padding: 10px; border: 1px solid #ccc; border-radius: 4px 0 0 4px; }
+        #add-button { padding: 10px 15px; background-color: #007bff; color: white; border: none; cursor: pointer; border-radius: 0 4px 4px 0; transition: background-color 0.2s; }
+        #add-button:hover { background-color: #0056b3; }
+        
+        ul { list-style: none; padding: 0; }
+        li { 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            background-color: #e9ecef; 
+            margin-bottom: 10px; 
+            padding: 15px; 
+            border-radius: 4px; 
+            transition: background-color 0.2s;
+        }
+
+        /* 放大核取方塊 */
+        input[type="checkbox"] {
+            width: 18px; 
+            height: 18px;
+            vertical-align: middle;
+            cursor: pointer;
+        }
+
+        /* 已購買的項目會加上刪除線 */
+        .item-purchased {
+            text-decoration: line-through;
+            color: #6c757d;
+            background-color: #d1d8df !important;
+            opacity: 0.8;
+        }
+
+        .list-item-content {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .delete-btn { background-color: #dc3545; color: white; border: none; padding: 5px 10px; cursor: pointer; border-radius: 4px; transition: background-color 0.2s; }
+        .delete-btn:hover { background-color: #c82333; }
+        
+        /* ============== Modal 彈窗美化樣式 START ============== */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.6); /* 半透明黑色背景 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            pointer-events: none; /* 預設不接收滑鼠事件 */
+        }
+        .modal-overlay.visible {
+            opacity: 1;
+            pointer-events: auto; /* 顯示時啟用滑鼠事件 */
+        }
+        .modal-content {
+            background: #fff;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+            max-width: 400px;
+            width: 90%;
+            text-align: center;
+            transform: scale(0.95);
+            transition: transform 0.3s ease;
+        }
+        .modal-overlay.visible .modal-content {
+            transform: scale(1);
+        }
+        #modal-message {
+            font-size: 1.1em;
+            color: #333;
+            margin-bottom: 20px;
+            line-height: 1.5;
+        }
+        .modal-actions {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+        .modal-actions button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+        .modal-actions button:active {
+            transform: scale(0.98);
+        }
+        .modal-actions .btn-primary {
+            background-color: #007bff;
+            color: white;
+        }
+        .modal-actions .btn-primary:hover {
+            background-color: #0056b3;
+        }
+        .modal-actions .btn-secondary {
+            background-color: #6c757d;
+            color: white;
+        }
+        .modal-actions .btn-secondary:hover {
+            background-color: #5a6268;
+        }
+        /* ============== Modal 彈窗美化樣式 END ============== */
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Node.js 待採購清單 (美化彈窗)</h1>
+
+        <div id="user-auth">
+            <label for="current-username">使用者名稱:</label>
+            <input type="text" id="current-username" placeholder="請輸入您的名稱" value="guest" required>
+            <button onclick="changeUser()">讀取/切換清單</button>
+            <p>目前使用者: <strong id="display-username">guest</strong></p>
+        </div>
+
+        <div id="add-form">
+            <input type="text" id="new-item" placeholder="輸入要採購的項目..." required>
+            <button id="add-button" onclick="addItem()">新增</button>
+        </div>
+
+        <ul id="shopping-list">
+            <li>請輸入使用者名稱並新增項目...</li>
+        </ul>
+    </div>
+    
+    <!-- Custom Modal Structure -->
+    <div id="custom-modal-overlay" class="modal-overlay">
+        <div class="modal-content">
+            <p id="modal-message"></p>
+            <div id="modal-actions" class="modal-actions">
+                <!-- 動作按鈕會由 JavaScript 渲染 -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = '/api/list';
+        const listElement = document.getElementById('shopping-list');
+        const newItemInput = document.getElementById('new-item');
+        const usernameInput = document.getElementById('current-username');
+        const displayUsername = document.getElementById('display-username');
+        
+        // Modal 元素
+        const modalOverlay = document.getElementById('custom-modal-overlay');
+        const modalMessage = document.getElementById('modal-message');
+        const modalActions = document.getElementById('modal-actions');
+
+
+        let currentUsername = usernameInput.value || 'guest';
+        displayUsername.textContent = currentUsername;
+
+        // =======================================================
+        // 自定義彈窗函式
+        // =======================================================
+
+        /**
+         * 顯示自定義 Alert 彈窗
+         * @param {string} message - 彈窗訊息
+         */
+        function showCustomAlert(message) {
+            modalMessage.textContent = message;
+            modalActions.innerHTML = ''; // 清除舊按鈕
+            
+            const okButton = document.createElement('button');
+            okButton.textContent = '確定';
+            okButton.className = 'btn-primary';
+            okButton.onclick = () => {
+                modalOverlay.classList.remove('visible');
+            };
+            modalActions.appendChild(okButton);
+            
+            modalOverlay.classList.add('visible');
+        }
+
+        /**
+         * 顯示自定義 Confirm 彈窗 (返回 Promise)
+         * @param {string} message - 彈窗訊息
+         * @returns {Promise<boolean>} - 使用者點擊確訂返回 true，取消返回 false
+         */
+        function showCustomConfirm(message) {
+            return new Promise(resolve => {
+                modalMessage.textContent = message;
+                modalActions.innerHTML = ''; // 清除舊按鈕
+
+                const cancelButton = document.createElement('button');
+                cancelButton.textContent = '取消';
+                cancelButton.className = 'btn-secondary';
+                cancelButton.onclick = () => {
+                    modalOverlay.classList.remove('visible');
+                    resolve(false);
+                };
+
+                const confirmButton = document.createElement('button');
+                confirmButton.textContent = '確定刪除';
+                confirmButton.className = 'btn-primary';
+                confirmButton.onclick = () => {
+                    modalOverlay.classList.remove('visible');
+                    resolve(true);
+                };
+
+                modalActions.appendChild(cancelButton);
+                modalActions.appendChild(confirmButton);
+                
+                modalOverlay.classList.add('visible');
+            });
+        }
+        
+        // =======================================================
+        // 更新後的應用程式函式 (替換 alert/confirm)
+        // =======================================================
+
+        function changeUser() {
+            const newUsername = usernameInput.value.trim();
+            if (newUsername === "") {
+                showCustomAlert('使用者名稱不能為空！'); // 替換 alert
+                return;
+            }
+            
+            currentUsername = newUsername;
+            displayUsername.textContent = currentUsername;
+            showCustomAlert(`已切換至使用者: ${currentUsername}`); // 替換 alert
+            fetchList(); 
+        }
+
+        // 函式 1: 渲染清單項目到 HTML 
+        function renderList(items) {
+            listElement.innerHTML = ''; 
+            if (items.length === 0) {
+                listElement.innerHTML = `<li>目前沒有採購項目。</li>`;
+                return;
+            }
+            items.forEach(item => {
+                const li = document.createElement('li');
+                
+                // 根據 isPurchased 狀態套用 CSS 類別
+                if (item.isPurchased) {
+                    li.classList.add('item-purchased');
+                }
+                
+                li.innerHTML = `
+                    <div class="list-item-content">
+                        <!-- Checkbox 元素，當狀態改變時呼叫 togglePurchasedStatus -->
+                        <input 
+                            type="checkbox" 
+                            id="check-${item.id}" 
+                            ${item.isPurchased ? 'checked' : ''}
+                            onchange="togglePurchasedStatus(${item.id}, this.checked)"
+                        >
+                        <label for="check-${item.id}">
+                            ${item.name} 
+                        </label>
+                    </div>
+                    <button class="delete-btn" onclick="deleteItem(${item.id})">刪除</button>
+                `;
+                listElement.appendChild(li);
+            });
+        }
+
+        // 函式 2: 從後端取得清單資料 (GET)
+        async function fetchList() {
+            if (!currentUsername) return; 
+
+            const url = `${API_BASE_URL}?username=${encodeURIComponent(currentUsername)}`;
+            
+            try {
+                const response = await fetch(url);
+                if (!response.ok) {
+                    throw new Error(`HTTP 錯誤! 狀態: ${response.status}`);
+                }
+                const items = await response.json();
+                renderList(items);
+            } catch (error) {
+                console.error('取得清單失敗:', error);
+                // 這裡通常是伺服器未運行，給出提示
+                listElement.innerHTML = `<li><strong style="color:red;">無法連接到伺服器 (/api/list)</strong></li>`;
+            }
+        }
+
+        // 函式 3: 新增清單項目 (POST)
+        async function addItem() {
+            const itemName = newItemInput.value.trim();
+            if (itemName === "" || !currentUsername) {
+                showCustomAlert('請輸入項目名稱並確保已輸入使用者名稱！'); // 替換 alert
+                return;
+            }
+
+            try {
+                const response = await fetch(API_BASE_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: currentUsername, name: itemName }),
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP 錯誤! 狀態: ${response.status}`);
+                }
+                
+                newItemInput.value = ''; 
+                fetchList(); 
+
+            } catch (error) {
+                console.error('新增項目失敗:', error);
+                showCustomAlert('新增項目時發生錯誤。'); // 替換 alert
+            }
+        }
+
+        // 函式 4: 更新購買狀態 (PATCH)
+        async function togglePurchasedStatus(itemId, isChecked) {
+            if (!currentUsername) {
+                showCustomAlert('請先輸入使用者名稱！'); // 替換 alert
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/${itemId}`, {
+                    method: 'PATCH', // 使用 PATCH 方法
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        username: currentUsername, 
+                        isPurchased: isChecked // 傳遞新的狀態
+                    }),
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP 錯誤! 狀態: ${response.status}`);
+                }
+                
+                fetchList(); // 重新載入清單以更新介面
+
+            } catch (error) {
+                console.error('更新購買狀態失敗:', error);
+                showCustomAlert('更新購買狀態時發生錯誤。'); // 替換 alert
+            }
+        }
+
+
+        // 函式 5: 刪除清單項目 (DELETE)
+        async function deleteItem(itemId) {
+            // 替換 confirm()，使用 await 等待使用者回應
+            const shouldDelete = await showCustomConfirm(`確定要刪除該項目嗎?`);
+            if (!shouldDelete) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/${itemId}`, {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: currentUsername }),
+                });
+
+                if (response.status === 204) {
+                    fetchList(); 
+                } else if (response.status === 404) {
+                    showCustomAlert('找不到該項目，可能已被刪除。'); // 替換 alert
+                } else {
+                    const errorData = await response.json().catch(() => ({ error: '未知的伺服器錯誤' }));
+                    throw new Error(`刪除失敗: ${errorData.error || response.statusText}`);
+                }
+
+            } catch (error) {
+                console.error('刪除項目失敗:', error);
+                showCustomAlert('刪除項目時發生錯誤。請檢查伺服器控制台。'); // 替換 alert
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', fetchList);
+
+    </script>
+
+</body>
+</html>
